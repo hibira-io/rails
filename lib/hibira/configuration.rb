@@ -59,6 +59,13 @@ module Hibira
     # "ApplicationController".
     attr_accessor :parent_controller
 
+    # Waiting rooms: let visitors without a pass through when the hosted
+    # waiting page can't be reached (timeout, network error or 5xx). Off by
+    # default (HIBIRA_WAITING_ROOM_FAIL_OPEN=1 turns it on). The check waits
+    # waiting_room_fail_open_timeout seconds (1.5) and is cached 15 s per room.
+    attr_writer :waiting_room_fail_open
+    attr_accessor :waiting_room_fail_open_timeout
+
     # Extra options passed to Pusher::Client.new (timeouts, http_proxy, ...).
     attr_accessor :client_options
 
@@ -73,6 +80,7 @@ module Hibira
       @parent_controller = "ApplicationController"
       @draw_routes = true
       @route_prefix = "hibira"
+      @waiting_room_fail_open_timeout = 1.5
       @livechat_user = lambda do |controller|
         if controller.respond_to?(:current_user, true)
           controller.send(:current_user)
@@ -110,6 +118,11 @@ module Hibira
 
     def livechat_identity_secret
       setting(:@livechat_identity_secret, "HIBIRA_LIVECHAT_IDENTITY_SECRET", :livechat_identity_secret)
+    end
+
+    def waiting_room_fail_open
+      value = setting(:@waiting_room_fail_open, "HIBIRA_WAITING_ROOM_FAIL_OPEN", :waiting_room_fail_open)
+      !value.nil? && !%w[false 0 no off].include?(value.to_s.downcase)
     end
 
     def push_instance_id = setting(:@push_instance_id, "HIBIRA_PUSH_INSTANCE_ID", :push_instance_id)

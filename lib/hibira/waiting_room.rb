@@ -2,6 +2,7 @@
 
 require "base64"
 require "json"
+require "net/http"
 require "openssl"
 require "rack"
 require "active_support/concern"
@@ -27,14 +28,56 @@ module Hibira
   # (non-GET requests get a 403). When it's their turn the page sends them
   # back with ?hibira_pass=..., which is checked, stored in an HttpOnly cookie
   # (hibira_wr_<room>) and removed from the URL.
+  #
+  # With config.waiting_room_fail_open (or fail_open: true), a visitor without
+  # a pass is let through when the waiting page can't be reached, with
+  # env["hibira.fail_open"] set and no pass.
   module WaitingRoom
     PURPOSE = "hibira-waitroom-pass."
     PARAM = "hibira_pass"
     ENV_KEY = "hibira.pass"
+    FAIL_OPEN_KEY = "hibira.fail_open"
+    PROBE_CACHE_SECONDS = 15
 
     Pass = Struct.new(:app_id, :room, :number, :ticket_id, :issued_at, :expires_at, keyword_init: true)
 
+    @probes = {}
+    @probes_lock = Mutex.new
+
     class << self
+      # Returns the HTTP status of a GET to url, or raises on a network error.
+      # Replace it in tests: Hibira::WaitingRoom.probe = ->(url, timeout) { 503 }
+      attr_writer :probe
+
+      def probe
+        @probe ||= lambda do |url, timeout|
+          uri = URI(url)
+          Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https",
+                                              open_timeout: timeout, read_timeout: timeout, write_timeout: timeout) do |http|
+            http.request(Net::HTTP::Get.new(uri, "accept" => "application/json")).code.to_i
+          end
+        end
+      end
+
+      # True when the room's status URL answers below 500 within timeout
+      # seconds. The answer is kept for 15 seconds per room.
+      def reachable?(room, app_key: Hibira.config.key, host: nil, timeout: nil, now: Time.now.to_f)
+        url = "#{(host || default_host).chomp('/')}/waitroom/#{escape(app_key)}/#{escape(room)}"
+        cached = @probes_lock.synchronize { @probes[url] }
+        return cached[0] if cached && now < cached[1]
+
+        up = begin
+          probe.call(url, timeout || Hibira.config.waiting_room_fail_open_timeout || 1.5) < 500
+        rescue StandardError, Timeout::Error
+          false
+        end
+        @probes_lock.synchronize { @probes[url] = [up, now + PROBE_CACHE_SECONDS] }
+        up
+      end
+
+      # Forgets the cached reachability checks (for tests).
+      def forget_probes! = @probes_lock.synchronize { @probes.clear }
+
       # Returns the pass's claims, or nil when it is missing, forged, expired,
       # or for another room or app. secret may be an array during a rotation.
       def verify_pass(token, secret: Hibira.config.secret, room: nil, app_id: nil, now: Time.now.to_f)
@@ -69,7 +112,7 @@ module Hibira
 
       # Checks a Rack request. Returns nil to let it through (the claims are in
       # env["hibira.pass"]), or the Rack response to send instead.
-      def check(env, room, secret: nil, app_key: nil, host: nil, lang: nil, cookie_name: nil)
+      def check(env, room, secret: nil, app_key: nil, host: nil, lang: nil, cookie_name: nil, fail_open: nil)
         secret ||= Hibira.config.secret
         raise MissingCredentials, "Waiting rooms need HIBIRA_APP_SECRET" if Array(secret).compact.empty?
 
@@ -90,6 +133,12 @@ module Hibira
         claims = verify_pass(request.cookies[name], secret: secret, room: room, app_id: app_id)
         if claims
           env[ENV_KEY] = claims
+          return
+        end
+
+        fail_open = Hibira.config.waiting_room_fail_open if fail_open.nil?
+        if fail_open && !reachable?(room, app_key: app_key || Hibira.config.key, host: host)
+          env[FAIL_OPEN_KEY] = true
           return
         end
 
@@ -129,7 +178,8 @@ module Hibira
     end
 
     # Rack middleware protecting path prefixes: { "/drop" => "presale" }. The
-    # longest matching prefix wins. options: secret, app_key, host, lang.
+    # longest matching prefix wins. options: secret, app_key, host, lang,
+    # fail_open.
     class Middleware
       def initialize(app, rooms, options = {})
         @app = app
@@ -149,8 +199,9 @@ module Hibira
       extend ActiveSupport::Concern
 
       class_methods do
-        def waiting_room(room, secret: nil, app_key: nil, host: nil, lang: nil, cookie_name: nil, **filter)
-          options = { secret: secret, app_key: app_key, host: host, lang: lang, cookie_name: cookie_name }
+        def waiting_room(room, secret: nil, app_key: nil, host: nil, lang: nil, cookie_name: nil, fail_open: nil, **filter)
+          options = { secret: secret, app_key: app_key, host: host, lang: lang, cookie_name: cookie_name,
+                      fail_open: fail_open }
           before_action(**filter) do
             status, headers, body = WaitingRoom.check(request.env, room, **options)
             if status
@@ -169,6 +220,9 @@ module Hibira
       end
 
       def hibira_pass = request.env[ENV_KEY]
+
+      # True when the visitor was let in because the waiting page was down.
+      def hibira_fail_open? = request.env[FAIL_OPEN_KEY] == true
     end
   end
 end
