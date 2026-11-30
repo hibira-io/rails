@@ -114,4 +114,48 @@ class WaitingRoomTest < ActionDispatch::IntegrationTest
     assert_match "/wait/test-key/vip?", call.("/drop/vip/a")[1]["location"]
     assert_equal ["ok 7"], call.("/drop/a", "hibira_wr_presale=#{fresh}")[2]
   end
+
+  test "fail-open lets visitors through when the waiting page is down" do
+    calls = []
+    Hibira::WaitingRoom.forget_probes!
+    Hibira::WaitingRoom.probe = ->(url, timeout) { calls << [url, timeout]; 522 }
+    app = Hibira::WaitingRoom::Middleware.new(->(env) { [200, {}, ["ok #{env['hibira.fail_open']}"]] },
+                                              { "/drop" => "presale" }, fail_open: true)
+    call = ->(method) { app.call(Rack::MockRequest.env_for("http://shop.example.com/drop/a", method: method)) }
+    assert_equal ["ok true"], call.("GET")[2]
+    assert_equal ["ok true"], call.("POST")[2]
+    assert_equal [["https://ws.hibira.io/waitroom/test-key/presale", 1.5]], calls
+  ensure
+    Hibira::WaitingRoom.probe = nil
+    Hibira::WaitingRoom.forget_probes!
+  end
+
+  test "fail-open keeps the queue when the page is up and treats errors as down" do
+    Hibira::WaitingRoom.forget_probes!
+    Hibira::WaitingRoom.probe = ->(_url, _timeout) { 200 }
+    assert_equal 302, Hibira::WaitingRoom.check(Rack::MockRequest.env_for("http://shop.example.com/drop"), "presale", fail_open: true)[0]
+    Hibira::WaitingRoom.forget_probes!
+    Hibira::WaitingRoom.probe = ->(_url, _timeout) { raise Net::OpenTimeout }
+    env = Rack::MockRequest.env_for("http://shop.example.com/drop")
+    assert_nil Hibira::WaitingRoom.check(env, "presale", fail_open: true)
+    assert env["hibira.fail_open"]
+    Hibira::WaitingRoom.probe = ->(_url, _timeout) { raise "not called" }
+    assert_equal 302, Hibira::WaitingRoom.check(Rack::MockRequest.env_for("http://shop.example.com/drop"), "vip")[0]
+  ensure
+    Hibira::WaitingRoom.probe = nil
+    Hibira::WaitingRoom.forget_probes!
+  end
+
+  test "config turns fail-open on" do
+    Hibira::WaitingRoom.forget_probes!
+    Hibira::WaitingRoom.probe = ->(_url, _timeout) { 503 }
+    Hibira.config.waiting_room_fail_open = true
+    assert Hibira.config.waiting_room_fail_open
+    assert_nil Hibira::WaitingRoom.check(Rack::MockRequest.env_for("http://shop.example.com/drop"), "presale")
+    assert_equal 302, Hibira::WaitingRoom.check(Rack::MockRequest.env_for("http://shop.example.com/drop"), "presale", fail_open: false)[0]
+  ensure
+    Hibira.config.waiting_room_fail_open = nil
+    Hibira::WaitingRoom.probe = nil
+    Hibira::WaitingRoom.forget_probes!
+  end
 end

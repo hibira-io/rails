@@ -229,7 +229,16 @@ queue number may check out once, record `hibira_pass.ticket_id` and refuse a
 repeat. `Hibira::WaitingRoom.verify_pass(token, room: "presale")` checks a pass
 anywhere else.
 
-中文摘要：在搶票或限量開賣的 controller 加上 `waiting_room "presale"`（或用 Rack middleware 保護路徑），沒有 pass 的訪客會被導到 Hibira 託管的排隊頁，輪到時帶著簽名 pass 回來並存成 HttpOnly cookie。
+Set `config.waiting_room_fail_open = true` (or `HIBIRA_WAITING_ROOM_FAIL_OPEN=1`)
+to let visitors without a pass through when the waiting page can't be reached.
+Before sending a visitor to the queue, the room's status URL is checked
+(`config.waiting_room_fail_open_timeout`, 1.5 s by default, cached for 15 s);
+a timeout, network error or 5xx lets the request through with
+`hibira_fail_open?` true and no `hibira_pass`. It is off by default, so the
+queue stays strict unless you choose availability over order.
+`waiting_room "presale", fail_open: true` turns it on for one controller.
+
+中文摘要：在搶票或限量開賣的 controller 加上 `waiting_room "presale"`（或用 Rack middleware 保護路徑），沒有 pass 的訪客會被導到 Hibira 託管的排隊頁，輪到時帶著簽名 pass 回來並存成 HttpOnly cookie。設定 `waiting_room_fail_open = true` 後，若 Hibira 排隊頁連不上（逾時、網路錯誤或 5xx），訪客會直接放行（`hibira_fail_open?`），預設關閉。
 
 ## Live Chat
 
