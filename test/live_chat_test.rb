@@ -29,7 +29,7 @@ class LiveChatTest < ActionView::TestCase
     Hibira.config.livechat_workspace = "ws_1"
     el = script(hibira_live_chat(color: "#0a7", lang: "ja", launcher: false))
 
-    assert_equal "https://chat.hibira.io/w/v1.js", el["src"]
+    assert_equal "https://api.hibira.io/live-chat/w/v1.js", el["src"]
     assert_equal "ws_1", el["data-workspace"]
     assert_equal "#0a7", el["data-color"]
     assert_equal "ja", el["data-lang"]
