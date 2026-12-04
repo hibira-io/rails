@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Live Chat's widget script now loads from `https://api.hibira.io/live-chat/w/v1.js`, Live Chat's new address. The old `https://chat.hibira.io/w/v1.js` keeps working; sites with a Content Security Policy should allow `https://api.hibira.io`.
+
 ## 0.5.0
 
 - Waiting rooms: `config.waiting_room_fail_open` (env `HIBIRA_WAITING_ROOM_FAIL_OPEN`, off by default) lets visitors without a pass through when the Hibira waiting page can't be reached (timeout, network error or 5xx, checked with a 1.5 s timeout and cached 15 s). `hibira_fail_open?` / `env["hibira.fail_open"]` mark those requests; `fail_open:` works per controller or middleware.

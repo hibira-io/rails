@@ -3,7 +3,7 @@
 require "openssl"
 
 module Hibira
-  # Hibira Live Chat (https://chat.hibira.io) on Rails pages:
+  # Hibira Live Chat (https://hibira.io/live-chat) on Rails pages:
   #
   #   <%= hibira_live_chat %>
   #
@@ -12,7 +12,7 @@ module Hibira
   # signed with the secret, so the inbox shows their name and email and
   # nobody can pretend to be them.
   module LiveChat
-    SCRIPT_URL = "https://chat.hibira.io/w/v1.js"
+    SCRIPT_URL = "https://api.hibira.io/live-chat/w/v1.js"
 
     module_function
 

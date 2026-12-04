@@ -242,7 +242,7 @@ queue stays strict unless you choose availability over order.
 
 ## Live Chat
 
-Put the [Hibira Live Chat](https://chat.hibira.io) widget on every page, and
+Put the [Hibira Live Chat](https://hibira.io/live-chat) widget on every page, and
 let signed-in users chat as themselves. In your layout, before `</body>`:
 
 ```erb
