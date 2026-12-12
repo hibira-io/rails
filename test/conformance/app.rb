@@ -51,8 +51,10 @@ Hibira.configure do |config|
     token && Person.find_by(name: token)
   end
   config.local_chat.tenant = ->(controller) { TENANTS[controller.request.authorization.to_s[/\ABearer test-(\w+)\z/, 1]] }
-  # Nothing reaches Hibira in this test: hints stay in the outbox.
-  config.local_chat.publish = :worker
+  # Conformance: nothing reaches Hibira, hints stay in the outbox. The live
+  # end-to-end check sets CHAT_PUBLISH=after_commit and points HIBIRA_* at a
+  # local pusher-server.
+  config.local_chat.publish = (ENV["CHAT_PUBLISH"] || "worker").to_sym
 end
 
 Rails.application.initialize!
