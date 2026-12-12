@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.6.0)
+## 0.6.0
 
 - **Chat in your own database** (`Hibira::LocalChat`): a customer-managed chat backend that implements the shared customer-managed chat spec v1.1 (hibira-io/chat-ui `spec/`). `bin/rails generate hibira:chat` adds the migration (tables per `spec/schema.md`, `utf8mb4_bin` ID/emoji columns on MySQL) and turns it on. Conversations (direct and group), members and roles, messages (idempotent `client_id`, gap-free `seq`, sync with `after` + `since_rev`, history, edit, delete, replies, mentions, system messages, search), read receipts and unread counts, reactions and Active Storage attachments, through Active Record with your users. Hints (`seq`/`rev` only, never message text) go through a transactional outbox: one Active Job per committed transaction, and `bin/rails hibira:chat:outbox` retries with leases, exponential backoff and a dead letter (`:status`, `:retry_dead`, `hibira:chat:prune`). Channel auth for `private-chat.*`, `presence-chat.*` and `private-chat-user.*` through `/hibira/auth` and `/api/chat/auth`. Tenant scoping, policy hook, rate limits. Passes the conformance suite on SQLite, PostgreSQL and MySQL in CI. Apps that don't load Active Record or Active Job are unaffected (the chat's models and job aren't autoloaded).
 - Live Chat's widget script now loads from `https://api.hibira.io/live-chat/w/v1.js`, Live Chat's new address. The old `https://chat.hibira.io/w/v1.js` keeps working; sites with a Content Security Policy should allow `https://api.hibira.io`.
