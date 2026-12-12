@@ -153,6 +153,14 @@ class LocalChatTest < ActionDispatch::IntegrationTest
     ActionController::Base.allow_forgery_protection = false
   end
 
+  test "bearer-token writes skip the CSRF check" do
+    ActionController::Base.allow_forgery_protection = true
+    status, = api("alice", :post, "/conversations/#{direct['id']}/messages", { text: "token" })
+    assert_equal 201, status
+  ensure
+    ActionController::Base.allow_forgery_protection = false
+  end
+
   test "tenants are isolated" do
     assert_equal 404, api("tina", :get, "/conversations/#{direct['id']}").first
     assert_equal [], api("tina", :get, "/conversations").last["conversations"]

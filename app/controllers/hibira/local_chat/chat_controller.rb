@@ -8,9 +8,19 @@ module Hibira
     # ApplicationController (Hibira.config.parent_controller), so
     # current_user and your sign-in work as in the rest of your app.
     class ChatController < Hibira.config.parent_controller.constantize
-      # CSRF is checked below for session users, and not for bearer tokens
-      # (browsers don't attach those by themselves).
-      skip_forgery_protection if respond_to?(:skip_forgery_protection)
+      # Rails' CSRF check stays on for session users. It is left out only when
+      # config.local_chat.authenticate signs the request in from its own
+      # credentials (a bearer token), which browsers don't attach by themselves.
+      # Declaring it again replaces the parent controller's check.
+      if respond_to?(:protect_from_forgery)
+        protect_from_forgery with: :exception, unless: :hibira_chat_token_user?
+        rescue_from ActionController::InvalidAuthenticityToken do
+          response.headers["X-Hibira-Chat-Spec"] = LocalChat::SPEC
+          response.headers["Cache-Control"] = "no-store"
+          render json: { error: { code: "forbidden", message: "CSRF check failed. Send the X-CSRF-Token header." } },
+                 status: :forbidden
+        end
+      end
 
       around_action :hibira_chat_wrap
 
@@ -154,13 +164,7 @@ module Hibira
       def chat
         @chat ||= begin
           cfg = LocalChat.config
-          user = cfg.authenticate&.call(self)
-          if user.nil?
-            user = cfg.current_user.call(self)
-            if user && !request.get? && !request.head? && !hibira_chat_verified_request?
-              raise LocalChat::Error.new("forbidden", "CSRF check failed. Send the X-CSRF-Token header.")
-            end
-          end
+          user = hibira_chat_token_user || cfg.current_user.call(self)
           raise LocalChat::Error.new("unauthenticated", "Sign in to use the chat.") if user.nil?
 
           identity = cfg.identity.call(user).transform_keys(&:to_sym)
@@ -169,12 +173,13 @@ module Hibira
         end
       end
 
-      def hibira_chat_verified_request?
-        return true unless respond_to?(:verified_request?, true)
-        return true unless protect_against_forgery?
+      def hibira_chat_token_user
+        return @hibira_chat_token_user if defined?(@hibira_chat_token_user)
 
-        verified_request?
+        @hibira_chat_token_user = LocalChat.config.authenticate&.call(self)
       end
+
+      def hibira_chat_token_user? = !hibira_chat_token_user.nil?
 
       def limit!(kind)
         per_minute = kind == :send ? LocalChat.config.sends_per_minute : LocalChat.config.reads_per_minute
