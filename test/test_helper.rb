@@ -10,9 +10,12 @@ require "action_controller/railtie"
 require "action_view/railtie"
 require "action_cable/engine"
 require "active_job/railtie"
+require "active_record/railtie"
+require "active_storage/engine"
 require "turbo-rails"
 require "hibira-rails"
 require "minitest/autorun"
+require "minitest/mock"
 require "webmock/minitest"
 
 class Dummy < Rails::Application
@@ -24,7 +27,11 @@ class Dummy < Rails::Application
   config.active_job.queue_adapter = :inline
   config.action_cable.cable = { "adapter" => "test" }
   config.action_controller.allow_forgery_protection = false
+  config.active_storage.service = :test
+  config.active_record.maintain_test_schema = false if config.active_record.respond_to?(:maintain_test_schema=)
 end
+
+ENV["DATABASE_URL"] ||= "sqlite3::memory:"
 
 class ApplicationController < ActionController::Base
   attr_accessor :current_user
@@ -34,7 +41,11 @@ end
 
 User = Struct.new(:id, :name)
 
+Hibira.config.local_chat.enabled = true # draws the chat routes
 Rails.application.initialize!
+Rails.application.reload_routes!
+
+require_relative "support/chat_schema"
 module HibiraTestHelpers
   EVENTS_URL = "https://ws.hibira.io/apps/1/events"
 

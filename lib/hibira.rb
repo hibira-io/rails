@@ -11,6 +11,7 @@ require "hibira/waiting_room"
 require "hibira/live_chat"
 require "hibira/approvals"
 require "hibira/chat"
+require "hibira/local_chat"
 
 # Rails integration for Hibira (https://hibira.io): Turbo Streams, private and
 # presence channel auth, webhooks and push notifications over the Pusher

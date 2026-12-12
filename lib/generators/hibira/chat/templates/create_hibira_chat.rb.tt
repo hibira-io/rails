@@ -1,0 +1,136 @@
+# frozen_string_literal: true
+
+# Customer-managed chat tables (hibira-io/chat-ui spec/schema.md, v1.1).
+# User IDs are strings, so any primary key type works and no foreign key
+# points at your users table.
+class CreateHibiraChat < ActiveRecord::Migration<%= migration_version %>
+  def change
+    # On MySQL compare IDs and emoji byte for byte: the usual utf8mb4
+    # collations treat "Bob" = "bob" and most emoji as equal.
+    bin = connection.adapter_name.match?(/mysql|trilogy/i) ? { collation: "utf8mb4_bin" } : {}
+
+    create_table :<%= table_prefix %>conversations, id: :string, limit: 26 do |t|
+      t.string :tenant_id, limit: 64, **bin
+      t.string :type, limit: 10, null: false
+      t.string :direct_key, limit: 200, **bin
+      t.string :title, limit: 200
+      t.string :visibility, limit: 10, null: false, default: "private"
+      t.json :metadata
+      t.bigint :last_seq, null: false, default: 0
+      t.bigint :rev, null: false, default: 0
+      t.datetime :last_message_at
+      t.string :created_by, limit: 64, **bin
+      t.timestamps
+      t.index :tenant_id
+      t.index :direct_key, unique: true
+      t.index :last_message_at
+    end
+
+    create_table :<%= table_prefix %>conversation_members do |t|
+      t.string :conversation_id, limit: 26, null: false
+      t.string :user_id, limit: 64, null: false, **bin
+      t.string :role, limit: 10, null: false, default: "member"
+      t.bigint :last_read_seq, null: false, default: 0
+      t.datetime :muted_until
+      t.datetime :archived_at
+      t.datetime :joined_at, null: false
+      t.datetime :left_at
+      t.index %i[conversation_id user_id], unique: true, name: "hibira_chat_member_unique"
+      t.index %i[user_id left_at], name: "hibira_chat_member_user"
+    end
+
+    create_table :<%= table_prefix %>messages, id: :string, limit: 26 do |t|
+      t.string :conversation_id, limit: 26, null: false
+      t.bigint :seq, null: false
+      t.bigint :rev, null: false
+      t.string :sender_id, limit: 64, **bin
+      t.string :kind, limit: 10, null: false, default: "text"
+      t.text :text
+      t.json :metadata
+      t.bigint :reply_to_seq
+      t.json :forwarded_from
+      t.string :client_id, limit: 64, **bin
+      t.datetime :edited_at
+      t.datetime :deleted_at
+      t.datetime :created_at, null: false
+      t.index %i[conversation_id seq], unique: true, name: "hibira_chat_message_seq"
+      t.index %i[conversation_id sender_id client_id], unique: true, name: "hibira_chat_message_client"
+      t.index %i[conversation_id rev], name: "hibira_chat_message_rev"
+    end
+
+    create_table :<%= table_prefix %>reactions do |t|
+      t.string :message_id, limit: 26, null: false
+      t.string :user_id, limit: 64, null: false, **bin
+      t.string :emoji, limit: 32, null: false, **bin
+      t.datetime :created_at, null: false
+      t.index %i[message_id user_id emoji], unique: true, name: "hibira_chat_reaction_unique"
+    end
+
+    create_table :<%= table_prefix %>attachments, id: :string, limit: 26 do |t|
+      t.string :conversation_id, limit: 26, null: false
+      t.string :message_id, limit: 26
+      t.string :uploader_id, limit: 64, null: false, **bin
+      t.string :disk, limit: 64
+      t.string :path, limit: 500
+      t.string :name, limit: 255, null: false
+      t.string :mime, limit: 127, null: false
+      t.bigint :size, null: false
+      t.datetime :created_at, null: false
+      t.index :conversation_id
+      t.index :message_id
+    end
+
+    create_table :<%= table_prefix %>mentions do |t|
+      t.string :message_id, limit: 26, null: false
+      t.string :user_id, limit: 64, null: false, **bin
+      t.index %i[message_id user_id], unique: true, name: "hibira_chat_mention_unique"
+      t.index :user_id
+    end
+
+    create_table :<%= table_prefix %>pins do |t|
+      t.string :conversation_id, limit: 26, null: false
+      t.string :message_id, limit: 26, null: false
+      t.string :pinned_by, limit: 64, null: false, **bin
+      t.datetime :created_at, null: false
+      t.index %i[conversation_id message_id], unique: true, name: "hibira_chat_pin_unique"
+    end
+
+    create_table :<%= table_prefix %>moderations do |t|
+      t.string :conversation_id, limit: 26, null: false
+      t.string :message_id, limit: 26
+      t.string :reporter_id, limit: 64, null: false, **bin
+      t.text :reason
+      t.string :status, limit: 10, null: false, default: "open"
+      t.timestamps
+      t.index :conversation_id
+    end
+
+    create_table :<%= table_prefix %>blocks do |t|
+      t.string :user_id, limit: 64, null: false, **bin
+      t.string :blocked_id, limit: 64, null: false, **bin
+      t.datetime :created_at, null: false
+      t.index %i[user_id blocked_id], unique: true, name: "hibira_chat_block_unique"
+    end
+
+    create_table :<%= table_prefix %>outbox do |t|
+      t.string :channel, limit: 200, null: false
+      t.string :event, limit: 64, null: false
+      t.json :payload, null: false
+      t.integer :attempts, null: false, default: 0
+      t.datetime :available_at, null: false
+      t.datetime :claimed_until
+      t.datetime :published_at
+      t.datetime :dead_at
+      t.string :last_error, limit: 500
+      t.datetime :created_at, null: false
+      t.index %i[published_at dead_at available_at], name: "hibira_chat_outbox_due"
+    end
+
+    add_foreign_key :<%= table_prefix %>conversation_members, :<%= table_prefix %>conversations, column: :conversation_id, on_delete: :cascade
+    add_foreign_key :<%= table_prefix %>messages, :<%= table_prefix %>conversations, column: :conversation_id, on_delete: :cascade
+    add_foreign_key :<%= table_prefix %>reactions, :<%= table_prefix %>messages, column: :message_id, on_delete: :cascade
+    add_foreign_key :<%= table_prefix %>attachments, :<%= table_prefix %>conversations, column: :conversation_id, on_delete: :cascade
+    add_foreign_key :<%= table_prefix %>mentions, :<%= table_prefix %>messages, column: :message_id, on_delete: :cascade
+    add_foreign_key :<%= table_prefix %>pins, :<%= table_prefix %>messages, column: :message_id, on_delete: :cascade
+  end
+end
