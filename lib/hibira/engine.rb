@@ -22,6 +22,14 @@ module Hibira
       end
     end
 
+    # The chat models and job need Active Record and Active Job. Apps that
+    # don't load them never autoload or eager load those files.
+    initializer "hibira.local_chat.autoload", before: :set_autoload_paths do
+      autoloaders = ::Rails.autoloaders
+      autoloaders.main.ignore(root.join("app/models/hibira/local_chat")) unless defined?(::ActiveRecord::Railtie)
+      autoloaders.main.ignore(root.join("app/jobs/hibira/local_chat")) unless defined?(::ActiveJob::Railtie)
+    end
+
     initializer "hibira.helpers" do
       ActiveSupport.on_load(:action_view) do
         include Hibira::StreamsHelper
@@ -46,6 +54,34 @@ module Hibira
           post "auth" => "channel_auth#create", as: :channel_auth
           post "webhooks" => "webhooks#create", as: :webhooks
           get "push/token" => "push_tokens#show", as: :push_token
+        end
+      end
+
+      app.routes.prepend do
+        chat = Hibira.config.local_chat
+        next unless chat.enabled?
+
+        scope chat.route_prefix, module: "hibira/local_chat", as: "hibira_chat", defaults: { format: :json } do
+          get "me" => "chat#me"
+          post "auth" => "chat#channel_auth"
+          get "conversations" => "chat#index"
+          post "conversations" => "chat#create"
+          get "conversations/:conversation" => "chat#show"
+          patch "conversations/:conversation" => "chat#update"
+          get "conversations/:conversation/members" => "chat#members"
+          post "conversations/:conversation/members" => "chat#add_member"
+          delete "conversations/:conversation/members/:user" => "chat#remove_member", constraints: { user: %r{[^/]+} }
+          get "conversations/:conversation/messages" => "chat#messages"
+          post "conversations/:conversation/messages" => "chat#send_message"
+          patch "conversations/:conversation/messages/:seq" => "chat#edit_message"
+          delete "conversations/:conversation/messages/:seq" => "chat#delete_message"
+          post "conversations/:conversation/messages/:seq/reactions" => "chat#react"
+          delete "conversations/:conversation/messages/:seq/reactions" => "chat#unreact"
+          post "conversations/:conversation/read" => "chat#read"
+          post "conversations/:conversation/typing" => "chat#typing"
+          get "conversations/:conversation/search" => "chat#search"
+          post "conversations/:conversation/attachments" => "chat#upload"
+          get "attachments/:attachment" => "chat#download", as: :attachment
         end
       end
     end

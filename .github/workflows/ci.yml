@@ -37,3 +37,64 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: bundle exec rake test
+
+  # Customer-managed chat against the cross-framework conformance suite
+  # (hibira-io/chat-ui spec/conformance), on each database.
+  conformance:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { db: sqlite, url: "sqlite3:/tmp/hibira-chat.sqlite3" }
+          - { db: postgres, url: "postgres://postgres:postgres@127.0.0.1:5432/chat" }
+          - { db: mysql, url: "trilogy://root:root@127.0.0.1:3306/chat" }
+    name: Chat conformance (${{ matrix.db }})
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: chat }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_ROOT_PASSWORD: root, MYSQL_DATABASE: chat }
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -proot" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: ${{ matrix.url }}
+      BUNDLE_WITH: conformance
+      # Pinned to the spec commit; move to a tag once chat-ui 0.7.0 is released.
+      CHAT_SPEC_REF: 55cbb60882a16f2874409ad56aa1f592f5f8dafc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hibira-io/chat-ui
+          ref: ${{ env.CHAT_SPEC_REF }}
+          path: .chat-ui
+      - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: bundle exec ruby test/conformance/setup.rb
+      - name: Start the server
+        run: |
+          bundle exec puma -b tcp://127.0.0.1:3000 -t 8:16 test/conformance/config.ru > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs -o /dev/null http://127.0.0.1:3000/api/chat/me -H 'Authorization: Bearer test-alice' && break; sleep 1; done
+      - name: Conformance suite
+        env:
+          CHAT_BASE_URL: http://127.0.0.1:3000/api/chat
+          CHAT_AUTH_URL: http://127.0.0.1:3000/api/chat/auth
+          CHAT_TOKEN_A: test-alice
+          CHAT_TOKEN_B: test-bob
+          CHAT_TOKEN_C: test-carol
+          CHAT_TOKEN_T: test-tina
+        run: node --test --test-reporter=spec .chat-ui/spec/conformance/conformance.test.mjs
+      - name: Outbox holds the hints (published later by the worker)
+        run: bundle exec ruby -e 'require "./test/conformance/app"; puts Hibira::LocalChat::Outbox.status.to_json'
+      - if: failure()
+        run: cat server.log

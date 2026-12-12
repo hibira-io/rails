@@ -73,6 +73,12 @@ module Hibira
     # under /hibira. Set draw_routes to false to draw your own.
     attr_accessor :draw_routes, :route_prefix
 
+    # Customer-managed chat (Hibira::LocalChat::Config): chat stored in your
+    # own database. config.local_chat.enabled = true turns it on.
+    def local_chat
+      @local_chat ||= Hibira::LocalChat::Config.new
+    end
+
     def initialize
       @turbo = :auto
       @oversize = :refresh
